@@ -1,169 +1,73 @@
 <div align="center">
   <h1>FortiCode</h1>
-  <p>A powerful security auditing tool for Electron.js applications, specializing in Content Security Policy (CSP) validation and compliance.</p>
-  
-  [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
+  <p>A focused security and Content Security Policy (CSP) auditing CLI for modern Electron applications.</p>
+
+  [![Status: Pre-Alpha](https://img.shields.io/badge/Status-Pre--Alpha-orange.svg)](#project-status)
+  [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
   [![GitHub stars](https://img.shields.io/github/stars/ccsimenson/forticode?style=social)](https://github.com/ccsimenson/forticode/stargazers)
   [![GitHub issues](https://img.shields.io/github/issues/ccsimenson/forticode)](https://github.com/ccsimenson/forticode/issues)
   [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](http://makeapullrequest.com)
 </div>
 
-## 🚀 Features
+## Project Status
 
-- **Advanced CSP Validation**: Comprehensive analysis of Content Security Policies
-- **Security Header Analysis**: Check for missing or misconfigured security headers
-- **Inline Script Detection**: Identify potential XSS vulnerabilities from inline scripts
-- **Automated Fixes**: Get actionable recommendations to secure your application
-- **Real-time Feedback**: Instant validation as you type
-- **Cross-Platform**: Works on Windows, macOS, and Linux
+> **Pre-Alpha / Planning** — FortiCode is currently in the design and scoping phase. No runnable CLI or application code has been committed yet.
 
-## Features
+## Why FortiCode?
 
-- **CSP Validation**: Detect misconfigurations and inline script violations in Content Security Policies
-- **Dynamic Nonce Generation**: Generate and apply secure nonces for scripts and styles
-- **Dependency Auditing**: Scan for known vulnerabilities in npm dependencies
-- **GitHub Integration**: Connect with GitHub repositories for automated security scanning
-- **Cross-Platform**: Works on Windows, macOS, and Linux
-- **Modern UI**: Built with React and Material-UI for a polished user experience
+Electron apps pair web rendering with OS-level privileges, where a weak CSP or misconfigured `BrowserWindow` can turn XSS into remote code execution. Existing scanners either check generic web CSP strings without Electron context, or focus on heavy desktop SAST workflows that lack modern Electron checks (such as Electron Fuses, `contextBridge` exposure hygiene, and Vite/bundler-aware CSP remediation).
 
-## 🛠️ Installation
+FortiCode aims to be a **fast, CLI-first auditor** that fits directly into local development and CI pipelines—finding Electron-specific CSP and hardening issues and proposing concrete fixes.
 
-### Prerequisites
+## Focused MVP Scope (v0.1)
 
-- Node.js 18.x or later
-- npm 9.x or later
-- Git (for version control)
+1. **Electron CSP Analysis & Generation**
+   - Detects CSP policies defined in HTML `<meta http-equiv="Content-Security-Policy">` tags and main-process `session.webRequest.onHeadersReceived` handlers.
+   - Flags unsafe directives (`unsafe-inline`, `unsafe-eval`, wildcard origins, missing `default-src` / `object-src 'none'` / `base-uri 'self'`) and inline `<script>` / event-handler violations.
+   - Generates a strict baseline CSP tailored for Electron (distinguishing local/custom-protocol production builds from dev servers).
+2. **Modern Electron Hardening Checks**
+   - `BrowserWindow` `webPreferences` (`contextIsolation`, `sandbox`, `nodeIntegration`, `webSecurity`, `allowRunningInsecureContent`).
+   - Navigation and window-creation guards (`will-navigate`, `setWindowOpenHandler`, unsafe `shell.openExternal` usage).
+   - Preload and IPC hygiene (detecting raw `ipcRenderer` exposure via `contextBridge` and missing IPC sender validation).
+   - Electron Fuses configuration checks (`@electron/fuses` / Electron Forge / electron-builder configs).
+3. **Developer & CI-Friendly Output**
+   - Concise terminal output with file/line references, severity levels, and remediation snippets.
+   - JSON and SARIF export for GitHub Code Scanning and CI quality gates.
 
-### Quick Start
+### Explicitly Out of Scope for v0.1
 
-1. Clone the repository:
-   ```bash
-   git clone https://github.com/ccsimenson/forticode.git
-   cd forticode
-   ```
+To keep FortiCode focused and avoid duplicating mature tools, the following are delegated or deferred:
+- **npm vulnerability scanning** — use `npm audit`, Dependabot, or OSV-Scanner.
+- **Custom GitHub OAuth / repo scanner UI** — integrate via GitHub Actions + SARIF upload.
+- **Desktop GUI (Electron + React + MUI)** — deferred until the core scanning engine and CLI are proven.
 
-2. Install dependencies:
-   ```bash
-   npm install
-   ```
+## Planned Architecture
 
-3. Start the development server:
-   ```bash
-   npm run dev
-   ```
-
-## 🚀 Usage
-
-1. **CSP Validation**
-   - Paste your Content Security Policy in the editor
-   - Get instant feedback on policy issues
-   - Apply automated fixes with a single click
-
-2. **Security Headers**
-   - Analyze HTTP headers for security best practices
-   - Get recommendations for missing or misconfigured headers
-
-3. **Security Reports**
-   - Generate detailed security reports
-   - Export findings for your team or compliance requirements
-
-## 📦 Building for Production
-
-```bash
-# Build the application
-npm run build
-
-# Package for your current platform
-npm run package
-
-# Create platform-specific installers
-npm run dist
-```
-
-## Usage
-
-1. **CSP Validation**:
-   - Paste your Content Security Policy in the editor
-   - Click "Validate CSP" to check for issues
-   - Review the validation results and suggested fixes
-
-2. **Generate Secure CSP**:
-   - Click "Generate Secure CSP" to create a secure baseline CSP
-   - Customize the generated policy as needed
-
-3. **Dependency Auditing**:
-   - Navigate to the "Dependencies" tab
-   - Click "Scan Dependencies" to check for known vulnerabilities
-
-4. **GitHub Integration**:
-   - Connect your GitHub account
-   - Select a repository to scan for security issues
-   - View and fix issues directly in the application
-
-## 🏗️ Architecture
-
-FortiCode is built with modern web technologies:
-
-- **Frontend**: React 18 with TypeScript
-- **UI Components**: Material-UI (MUI) for a polished interface
-- **State Management**: React Context API
-- **Build Tool**: Vite for fast development and optimized production builds
-- **Electron**: For cross-platform desktop application
-
-### Main Components
-
-- **CSP Validator**: Core module for Content Security Policy analysis
-- **Security Header Analyzer**: Checks for security-related HTTP headers
-- **Report Generator**: Creates detailed security reports
-- **Settings Manager**: Handles user preferences and application settings
-
-## 🔒 Security
-
-FortiCode is built with security in mind:
-
-- Implements strict Content Security Policies throughout the application
-- No telemetry or data collection without explicit consent
-- All sensitive operations are sandboxed in the main process
-- Regular security audits and dependency updates
-
-## 🤝 Contributing
-
-We welcome contributions! Please read our [Contributing Guidelines](CONTRIBUTING.md) to get started.
-
-1. Fork the repository
-2. Create a feature branch (`git checkout -b feature/AmazingFeature`)
-3. Commit your changes (`git commit -m 'Add some AmazingFeature'`)
-4. Push to the branch (`git push origin feature/AmazingFeature`)
-5. Open a Pull Request
-
-## 📄 License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## 📬 Contact
-
-- GitHub: [@ccsimenson](https://github.com/ccsimenson)
-- Project Link: [https://github.com/ccsimenson/forticode](https://github.com/ccsimenson/forticode)
-
-## 🙏 Acknowledgments
-
-- [Electron](https://www.electronjs.org/)
-- [React](https://reactjs.org/)
-- [Material-UI](https://mui.com/)
-- [Vite](https://vitejs.dev/)
-
-## License
-
-This project is licensed under the MIT License - see the [LICENSE](LICENSE) file for details.
-
-## Contributing
-
-Contributions are welcome! Please read our [Contributing Guidelines](CONTRIBUTING.md) for details on our code of conduct and the process for submitting pull requests.
-
-## Support
-
-For support, please open an issue in the GitHub repository or contact the maintainers directly.
+- **Core Engine (`@forticode/core`)**: TypeScript library performing AST (JS/TS), HTML, and config analysis plus CSP parsing/generation.
+- **CLI (`forticode`)**: Zero-config command-line interface (`forticode scan .`, `forticode csp check`, `forticode csp init`) with terminal, JSON, and SARIF formatters.
+- **CI Integration**: Reusable GitHub Action outputting SARIF results directly to pull requests.
 
 ## Roadmap
 
-See our [ROADMAP.md](ROADMAP.md) for planned features and future development.
+- **Phase 1 — Core Engine & CLI (MVP)**: CSP parser/validator (HTML + `onHeadersReceived`), inline script detection, core `BrowserWindow` / Fuses checks, and terminal + JSON/SARIF output.
+- **Phase 2 — Auto-Fixes & CI**: Safe autofix patches for common misconfigurations, config file (`.forticoderc`), and GitHub Action.
+- **Phase 3 — Interactive UI (Optional)**: Lightweight local web or desktop UI backed by the same core engine for visual CSP editing and policy simulation.
+
+## Contributing
+
+Contributions and feedback on the v0.1 scope are welcome! Feel free to open an issue or submit a pull request:
+
+1. Fork the repository
+2. Create a feature branch (`git checkout -b feature/your-feature`)
+3. Commit your changes (`git commit -m "Add your feature"`)
+4. Push to the branch (`git push origin feature/your-feature`)
+5. Open a Pull Request
+
+## License
+
+This project is licensed under the MIT License — see [LICENSE](LICENSE) for details.
+
+## Contact
+
+- GitHub: [@ccsimenson](https://github.com/ccsimenson)
+- Repository: [https://github.com/ccsimenson/forticode](https://github.com/ccsimenson/forticode)
