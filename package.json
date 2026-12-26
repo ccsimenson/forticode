@@ -1,0 +1,59 @@
+{
+  "name": "forticode",
+  "version": "0.1.0",
+  "description": "A focused security and Content Security Policy (CSP) auditing CLI for modern Electron applications.",
+  "license": "MIT",
+  "type": "module",
+  "main": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./core": {
+      "types": "./dist/core/index.d.ts",
+      "import": "./dist/core/index.js"
+    }
+  },
+  "bin": {
+    "forticode": "./dist/cli/index.js"
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.test.json",
+    "test": "npm run build && node --test \"test/**/*.test.ts\"",
+    "dev": "tsc -w -p tsconfig.json",
+    "prepublishOnly": "npm run typecheck && npm test"
+  },
+  "keywords": [
+    "electron",
+    "security",
+    "csp",
+    "content-security-policy",
+    "audit",
+    "sarif",
+    "cli",
+    "fuses"
+  ],
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/ccsimenson/forticode.git"
+  },
+  "dependencies": {
+    "@typescript-eslint/typescript-estree": "^8.0.0",
+    "parse5": "^8.1.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "typescript": "^5.7.0"
+  }
+}

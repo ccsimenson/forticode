@@ -1,67 +1,109 @@
 <div align="center">
   <h1>FortiCode</h1>
-  <p>A focused security and Content Security Policy (CSP) auditing CLI for modern Electron applications.</p>
+  <p>A focused security and Content Security Policy (CSP) auditing CLI & library for modern Electron applications.</p>
 
-  [![Status: Pre-Alpha](https://img.shields.io/badge/Status-Pre--Alpha-orange.svg)](#project-status)
+  [![Version: 0.1.0](https://img.shields.io/badge/Version-0.1.0--alpha-blue.svg)](#installation)
   [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
   [![GitHub stars](https://img.shields.io/github/stars/ccsimenson/forticode?style=social)](https://github.com/ccsimenson/forticode/stargazers)
   [![GitHub issues](https://img.shields.io/github/issues/ccsimenson/forticode)](https://github.com/ccsimenson/forticode/issues)
   [![PRs Welcome](https://img.shields.io/badge/PRs-welcome-brightgreen.svg)](http://makeapullrequest.com)
 </div>
 
-## Project Status
-
-> **Pre-Alpha / Planning** — FortiCode is currently in the design and scoping phase. No runnable CLI or application code has been committed yet.
-
 ## Why FortiCode?
 
-Electron apps pair web rendering with OS-level privileges, where a weak CSP or misconfigured `BrowserWindow` can turn XSS into remote code execution. Existing scanners either check generic web CSP strings without Electron context, or focus on heavy desktop SAST workflows that lack modern Electron checks (such as Electron Fuses, `contextBridge` exposure hygiene, and Vite/bundler-aware CSP remediation).
+Electron apps pair web rendering with OS-level privileges, where a weak CSP or misconfigured `BrowserWindow` can turn XSS into remote code execution. FortiCode is a fast, zero-bloat TypeScript CLI and library built for local development and CI pipelines—focusing on Electron-specific CSP validation, modern hardening checks (`webPreferences`, IPC/preload hygiene, `shell.openExternal`, Electron Fuses), and SARIF 2.1.0 output for GitHub Code Scanning.
 
-FortiCode aims to be a **fast, CLI-first auditor** that fits directly into local development and CI pipelines—finding Electron-specific CSP and hardening issues and proposing concrete fixes.
+## Features (v0.1)
 
-## Focused MVP Scope (v0.1)
+- **Electron CSP Analysis & Generation**
+  - Extracts and validates CSPs from HTML `<meta http-equiv="Content-Security-Policy">` tags and main-process `session.webRequest.onHeadersReceived` handlers.
+  - Flags `'unsafe-inline'`, `'unsafe-eval'`, wildcard/broad schemes, plaintext `http://` origins, duplicate/deprecated directives, and missing `default-src` / `object-src 'none'` / `base-uri`.
+  - Generates strict baseline Electron CSPs as raw strings, `<meta>` tags, or `onHeadersReceived` snippets.
+- **HTML & Renderer Hygiene**
+  - Detects inline executable `<script>` blocks, inline `on*` event handlers, `javascript:` URIs, and insecure `<webview>` attributes (`nodeintegration`, `allowpopups`, `disablewebsecurity`).
+- **Modern Electron Hardening & Fuses**
+  - Audits `BrowserWindow` / `BrowserView` / `WebContentsView` `webPreferences` (`nodeIntegration`, `contextIsolation`, `sandbox`, `webSecurity`, `allowRunningInsecureContent`, `experimentalFeatures`, `enableBlinkFeatures`).
+  - Audits preload `contextBridge.exposeInMainWorld` raw `ipcRenderer` leaks, `ipcMain` sender validation, unvalidated `shell.openExternal` calls, and missing navigation guards (`will-navigate` / `setWindowOpenHandler`).
+  - Audits Electron Fuses (`FusesPlugin` / `flipFuses`) for `RunAsNode`, `EnableNodeOptionsEnvironmentVariable`, `EnableNodeCliInspectArguments`, `EnableEmbeddedAsarIntegrityValidation`, and `OnlyLoadAppFromAsar`.
+- **CI-Ready Reporting**
+  - Outputs human-readable terminal diagnostics, JSON, and **SARIF 2.1.0** for GitHub Code Scanning, with configurable `--fail-on` severity exit codes.
 
-1. **Electron CSP Analysis & Generation**
-   - Detects CSP policies defined in HTML `<meta http-equiv="Content-Security-Policy">` tags and main-process `session.webRequest.onHeadersReceived` handlers.
-   - Flags unsafe directives (`unsafe-inline`, `unsafe-eval`, wildcard origins, missing `default-src` / `object-src 'none'` / `base-uri 'self'`) and inline `<script>` / event-handler violations.
-   - Generates a strict baseline CSP tailored for Electron (distinguishing local/custom-protocol production builds from dev servers).
-2. **Modern Electron Hardening Checks**
-   - `BrowserWindow` `webPreferences` (`contextIsolation`, `sandbox`, `nodeIntegration`, `webSecurity`, `allowRunningInsecureContent`).
-   - Navigation and window-creation guards (`will-navigate`, `setWindowOpenHandler`, unsafe `shell.openExternal` usage).
-   - Preload and IPC hygiene (detecting raw `ipcRenderer` exposure via `contextBridge` and missing IPC sender validation).
-   - Electron Fuses configuration checks (`@electron/fuses` / Electron Forge / electron-builder configs).
-3. **Developer & CI-Friendly Output**
-   - Concise terminal output with file/line references, severity levels, and remediation snippets.
-   - JSON and SARIF export for GitHub Code Scanning and CI quality gates.
+## Installation
 
-### Explicitly Out of Scope for v0.1
+### Prerequisites
 
-To keep FortiCode focused and avoid duplicating mature tools, the following are delegated or deferred:
+- Node.js 22.x or later
+
+### Local Development
+
+```bash
+git clone https://github.com/ccsimenson/forticode.git
+cd forticode
+npm install
+npm run build
+npm test
+```
+
+## CLI Usage
+
+```bash
+# Scan an Electron project directory (default: current directory)
+node dist/cli/index.js scan ./path/to/electron-app
+
+# Output SARIF 2.1.0 for GitHub Code Scanning
+node dist/cli/index.js scan ./path/to/electron-app --format sarif --output forticode.sarif
+
+# Control CI failure threshold (critical | high | medium | low | info | none)
+node dist/cli/index.js scan ./path/to/electron-app --fail-on medium
+
+# Validate a raw CSP string directly
+node dist/cli/index.js csp check "default-src 'self' 'unsafe-inline'"
+
+# Generate a strict Electron CSP snippet (raw | meta | header)
+node dist/cli/index.js csp init --preset strict --format header --protocol app
+```
+
+## Programmatic API
+
+```ts
+import { analyzeCsp, formatSarifReport, generateBaselineCsp, scanTarget } from 'forticode';
+
+const report = await scanTarget('./my-electron-app');
+console.log(report.summary);
+
+const sarifJson = formatSarifReport(report);
+const baseline = generateBaselineCsp({ preset: 'vite', customProtocol: 'app' });
+const cspFindings = analyzeCsp(baseline);
+```
+
+## Architecture
+
+- `src/core/csp/` — W3C CSP parser, Electron-focused CSP analyzer, and baseline snippet generator.
+- `src/core/analyzers/html.ts` — `parse5`-based HTML analyzer (`<meta>` CSP, inline scripts, event handlers, `javascript:` URIs, `<webview>`).
+- `src/core/analyzers/ast.ts` — `@typescript-eslint/typescript-estree` JS/TS/JSX/TSX analyzer (`webPreferences`, `onHeadersReceived`, IPC/preload, `shell.openExternal`, navigation guards, and Electron Fuses).
+- `src/core/scanner.ts` — Project walker and project-level Electron checks.
+- `src/core/formatters/` — Terminal text, JSON, and SARIF 2.1.0 formatters.
+- `src/cli/index.ts` — Zero-dependency `node:util` CLI entrypoint.
+
+### Explicitly Delegated / Out of Scope
+
 - **npm vulnerability scanning** — use `npm audit`, Dependabot, or OSV-Scanner.
-- **Custom GitHub OAuth / repo scanner UI** — integrate via GitHub Actions + SARIF upload.
-- **Desktop GUI (Electron + React + MUI)** — deferred until the core scanning engine and CLI are proven.
-
-## Planned Architecture
-
-- **Core Engine (`@forticode/core`)**: TypeScript library performing AST (JS/TS), HTML, and config analysis plus CSP parsing/generation.
-- **CLI (`forticode`)**: Zero-config command-line interface (`forticode scan .`, `forticode csp check`, `forticode csp init`) with terminal, JSON, and SARIF formatters.
-- **CI Integration**: Reusable GitHub Action outputting SARIF results directly to pull requests.
+- **Custom GitHub OAuth / repo-scanning SaaS UI** — integrate via GitHub Actions uploading SARIF to GitHub Code Scanning.
 
 ## Roadmap
 
-- **Phase 1 — Core Engine & CLI (MVP)**: CSP parser/validator (HTML + `onHeadersReceived`), inline script detection, core `BrowserWindow` / Fuses checks, and terminal + JSON/SARIF output.
-- **Phase 2 — Auto-Fixes & CI**: Safe autofix patches for common misconfigurations, config file (`.forticoderc`), and GitHub Action.
-- **Phase 3 — Interactive UI (Optional)**: Lightweight local web or desktop UI backed by the same core engine for visual CSP editing and policy simulation.
+- **v0.1 (Current)**: Core scanning engine, CLI (`scan`, `csp check`, `csp init`), text/JSON/SARIF formatters, and test suite.
+- **v0.2**: Safe `--fix` autofixes, `.forticoderc` configuration & inline rule ignores, and a reusable GitHub Action.
+- **v0.3 (Optional)**: Lightweight local interactive UI backed by the core engine for visual CSP editing.
 
 ## Contributing
 
-Contributions and feedback on the v0.1 scope are welcome! Feel free to open an issue or submit a pull request:
+Contributions are welcome!
 
 1. Fork the repository
 2. Create a feature branch (`git checkout -b feature/your-feature`)
-3. Commit your changes (`git commit -m "Add your feature"`)
-4. Push to the branch (`git push origin feature/your-feature`)
-5. Open a Pull Request
+3. Run `npm run typecheck && npm test`
+4. Commit your changes and open a Pull Request
 
 ## License
 
