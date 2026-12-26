@@ -5,11 +5,14 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import {
   analyzeCsp,
+  fixCsp,
+  fixTarget,
   formatCspSnippet,
   formatJsonReport,
   formatSarifReport,
   formatTextReport,
   generateBaselineCsp,
+  loadConfig,
   scanTarget,
   SEVERITY_ORDER,
   TOOL_NAME,
@@ -42,21 +45,26 @@ function getHelpText(): string {
 Usage:
   forticode scan [target] [options]        Scan an Electron project directory or file
   forticode csp check <policy> [options]   Validate a Content-Security-Policy string
+  forticode csp fix <policy> [options]     Harden a Content-Security-Policy string
   forticode csp init [options]             Generate a secure Electron baseline CSP
 
 Scan options:
   -f, --format <text|json|sarif>           Output format (default: text)
       --fail-on <severity|none>            Exit 1 at or above severity: critical|high|medium|low|info|none (default: high)
   -o, --output <file>                      Write report output to a file
+  -c, --config <file>                      Path to .forticoderc / forticode.config.json
+      --no-config                          Disable automatic config file discovery
+      --fix                                Apply safe deterministic autofixes before reporting
+      --dry-run                            Preview autofixes without modifying files (with --fix)
       --ignore <path>                      Ignore directory name or relative path (repeatable)
       --allow-dev-localhost                Allow http://localhost origins in CSP without warning
       --no-color                           Disable ANSI color output
 
-CSP init options:
-      --preset <strict|vite|react>         Baseline preset (default: strict)
+CSP init / fix options:
+      --preset <strict|vite|react>         Baseline preset for init (default: strict)
   -f, --format <raw|meta|header>           Output snippet format (default: raw)
-      --protocol <scheme>                  Custom Electron protocol to allow (e.g. app)
-      --connect-src <origin>               Additional allowed connect-src origin (repeatable)
+      --protocol <scheme>                  Custom Electron protocol to allow (init only, e.g. app)
+      --connect-src <origin>               Additional allowed connect-src origin (init only, repeatable)
 
 General options:
   -h, --help                               Show help
@@ -88,10 +96,14 @@ async function handleScan(args: string[], io: CliIo): Promise<number> {
     allowPositionals: true,
     options: {
       format: { type: 'string', short: 'f', default: 'text' },
-      'fail-on': { type: 'string', default: 'high' },
+      'fail-on': { type: 'string' },
       output: { type: 'string', short: 'o' },
+      config: { type: 'string', short: 'c' },
+      'no-config': { type: 'boolean', default: false },
+      fix: { type: 'boolean', default: false },
+      'dry-run': { type: 'boolean', default: false },
       ignore: { type: 'string', multiple: true },
-      'allow-dev-localhost': { type: 'boolean', default: false },
+      'allow-dev-localhost': { type: 'boolean' },
       'no-color': { type: 'boolean', default: false },
       help: { type: 'boolean', short: 'h', default: false },
     },
@@ -108,16 +120,42 @@ async function handleScan(args: string[], io: CliIo): Promise<number> {
     return 2;
   }
 
-  const failOn = parsed.values['fail-on'] ?? 'high';
+  const target = parsed.positionals[0] ?? '.';
+  const resolvedTarget = path.resolve(target);
+  const stat = await fs.stat(resolvedTarget);
+  const rootDir = stat.isFile() ? path.dirname(resolvedTarget) : resolvedTarget;
+
+  const loaded = parsed.values['no-config']
+    ? { config: {} }
+    : await loadConfig(rootDir, parsed.values.config);
+
+  const failOn = parsed.values['fail-on'] ?? loaded.config.failOn ?? 'high';
   if (!VALID_FAIL_ON.has(failOn)) {
     io.stderr(`Error: Invalid --fail-on "${failOn}". Expected critical, high, medium, low, info, or none.`);
     return 2;
   }
 
-  const target = parsed.positionals[0] ?? '.';
+  if (parsed.values.fix) {
+    const fixReport = await fixTarget(target, {
+      dryRun: parsed.values['dry-run'] ?? false,
+      ignore: parsed.values.ignore,
+      config: loaded.config,
+    });
+    const modeLabel = fixReport.dryRun ? 'Dry-run:' : 'Fixed:';
+    io.stderr(
+      `${modeLabel} ${fixReport.totalFixes} fix(es) across ${fixReport.filesModified} file(s).`,
+    );
+    for (const applied of fixReport.fixes) {
+      const loc = applied.line !== undefined ? `${applied.file}:${applied.line}` : applied.file;
+      io.stderr(`  - ${loc}: ${applied.description}`);
+    }
+  }
+
   const report = await scanTarget(target, {
     ignore: parsed.values.ignore,
     allowDevLocalhost: parsed.values['allow-dev-localhost'],
+    configPath: parsed.values.config,
+    noConfig: parsed.values['no-config'],
   });
 
   const rendered = formatReport(report, format, parsed.values['no-color'] ?? false);
@@ -202,6 +240,43 @@ async function handleCspCheck(args: string[], io: CliIo): Promise<number> {
   return shouldFail(findings, failOn) ? 1 : 0;
 }
 
+function handleCspFix(args: string[], io: CliIo): number {
+  const parsed = parseArgs({
+    args,
+    allowPositionals: true,
+    options: {
+      format: { type: 'string', short: 'f', default: 'raw' },
+      help: { type: 'boolean', short: 'h', default: false },
+    },
+  });
+
+  if (parsed.values.help) {
+    io.stdout(getHelpText());
+    return 0;
+  }
+
+  const policy = parsed.positionals.join(' ').trim();
+  if (!policy) {
+    io.stderr('Error: Provide a CSP string to harden. Example: forticode csp fix "default-src * \'unsafe-inline\'"');
+    return 2;
+  }
+
+  const format = (parsed.values.format ?? 'raw') as CspOutputFormat;
+  if (!VALID_CSP_FORMATS.has(format)) {
+    io.stderr(`Error: Invalid --format "${format}". Expected raw, meta, or header.`);
+    return 2;
+  }
+
+  const result = fixCsp(policy);
+  if (result.changed) {
+    for (const action of result.actions) {
+      io.stderr(`Fixed: ${action}`);
+    }
+  }
+  io.stdout(formatCspSnippet(result.fixed, format));
+  return 0;
+}
+
 function handleCspInit(args: string[], io: CliIo): number {
   const parsed = parseArgs({
     args,
@@ -264,10 +339,13 @@ export async function runCli(argv: string[], io: CliIo = DEFAULT_IO): Promise<nu
       if (sub === 'check') {
         return await handleCspCheck(rest, io);
       }
+      if (sub === 'fix') {
+        return handleCspFix(rest, io);
+      }
       if (sub === 'init') {
         return handleCspInit(rest, io);
       }
-      io.stderr(`Error: Unknown csp subcommand "${sub ?? ''}". Expected "check" or "init".`);
+      io.stderr(`Error: Unknown csp subcommand "${sub ?? ''}". Expected "check", "fix", or "init".`);
       return 2;
     }
 

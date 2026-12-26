@@ -63,6 +63,12 @@ export interface ScanOptions {
   ignore?: string[];
   /** Allow localhost/127.0.0.1 HTTP origins in CSP without flagging insecure HTTP */
   allowDevLocalhost?: boolean;
+  /** Explicit path to a .forticoderc / forticode.config.json file */
+  configPath?: string;
+  /** Skip automatic .forticoderc discovery */
+  noConfig?: boolean;
+  /** Per-rule overrides ('off' or custom Severity) */
+  rules?: Record<string, 'off' | Severity>;
 }
 
 export interface ParsedCspDirective {

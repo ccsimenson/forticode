@@ -2,11 +2,13 @@ import { promises as fs } from 'node:fs';
 import path from 'node:path';
 import { analyzeAst } from './analyzers/ast.js';
 import { analyzeHtml } from './analyzers/html.js';
+import { loadConfig, type RuleSetting } from './config.js';
+import { filterInlineIgnoredFindings, parseInlineIgnores } from './ignores.js';
 import { getRule } from './rules.js';
 import { SEVERITY_ORDER, type Finding, type ScanOptions, type ScanReport, type Severity } from './types.js';
 
 export const TOOL_NAME = 'forticode';
-export const TOOL_VERSION = '0.1.0';
+export const TOOL_VERSION = '0.2.0';
 
 const DEFAULT_IGNORED_DIRS = new Set([
   'node_modules',
@@ -105,24 +107,41 @@ function sortFindings(findings: Finding[]): Finding[] {
   });
 }
 
+function applyRuleOverrides(findings: Finding[], rules: Record<string, RuleSetting>): Finding[] {
+  const result: Finding[] = [];
+  for (const finding of findings) {
+    const override = rules[finding.ruleId];
+    if (override === 'off') continue;
+    if (override) {
+      result.push({ ...finding, severity: override });
+    } else {
+      result.push(finding);
+    }
+  }
+  return result;
+}
+
 /**
  * Scan a directory or single file for Electron security and CSP issues.
  */
 export async function scanTarget(targetPath: string, options: ScanOptions = {}): Promise<ScanReport> {
   const resolvedTarget = path.resolve(targetPath);
   const stat = await fs.stat(resolvedTarget);
-  const extraIgnores = new Set(options.ignore ?? []);
+  const rootDir = stat.isFile() ? path.dirname(resolvedTarget) : resolvedTarget;
 
-  let rootDir: string;
-  let files: string[];
+  const loadedConfig = options.noConfig
+    ? { config: {} }
+    : await loadConfig(rootDir, options.configPath);
+  const cfg = loadedConfig.config;
 
-  if (stat.isFile()) {
-    rootDir = path.dirname(resolvedTarget);
-    files = [resolvedTarget];
-  } else {
-    rootDir = resolvedTarget;
-    files = await collectFiles(rootDir, extraIgnores);
-  }
+  const extraIgnores = new Set([...(cfg.ignore ?? []), ...(options.ignore ?? [])]);
+  const allowDevLocalhost = options.allowDevLocalhost ?? cfg.allowDevLocalhost ?? false;
+  const mergedRules: Record<string, RuleSetting> = {
+    ...(cfg.rules ?? {}),
+    ...(options.rules ?? {}),
+  };
+
+  const files = stat.isFile() ? [resolvedTarget] : await collectFiles(rootDir, extraIgnores);
 
   const pkgInfo = stat.isDirectory()
     ? await detectElectronFromPackageJson(rootDir)
@@ -139,18 +158,15 @@ export async function scanTarget(targetPath: string, options: ScanOptions = {}):
     const relFile = path.relative(rootDir, file).split(path.sep).join('/');
     const ext = path.extname(file).toLowerCase();
     const content = await fs.readFile(file, 'utf8');
+    const inlineIgnores = parseInlineIgnores(content);
 
     if (HTML_EXTENSIONS.has(ext)) {
-      const res = analyzeHtml(content, relFile, {
-        allowDevLocalhost: options.allowDevLocalhost,
-      });
-      findings.push(...res.findings);
+      const res = analyzeHtml(content, relFile, { allowDevLocalhost });
+      findings.push(...filterInlineIgnoredFindings(res.findings, inlineIgnores));
       cspSourcesFound += res.cspCount;
     } else if (CODE_EXTENSIONS.has(ext)) {
-      const res = analyzeAst(content, relFile, {
-        allowDevLocalhost: options.allowDevLocalhost,
-      });
-      findings.push(...res.findings);
+      const res = analyzeAst(content, relFile, { allowDevLocalhost });
+      findings.push(...filterInlineIgnoredFindings(res.findings, inlineIgnores));
       cspSourcesFound += res.cspCount;
       if (res.usesElectron) usesElectronInCode = true;
       if (res.hasBrowserWindow) hasBrowserWindow = true;
@@ -200,7 +216,8 @@ export async function scanTarget(targetPath: string, options: ScanOptions = {}):
     }
   }
 
-  const sorted = sortFindings(findings);
+  const configured = applyRuleOverrides(findings, mergedRules);
+  const sorted = sortFindings(configured);
 
   return {
     tool: {

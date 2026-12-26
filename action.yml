@@ -1,0 +1,90 @@
+name: 'FortiCode Electron Security Audit'
+description: 'Audit Electron apps for Content Security Policy (CSP), webPreferences, IPC, and Electron Fuses issues with optional SARIF upload.'
+branding:
+  icon: 'shield'
+  color: 'blue'
+
+inputs:
+  target:
+    description: 'Directory or file to scan'
+    required: false
+    default: '.'
+  fail-on:
+    description: 'Fail the check at or above severity (critical, high, medium, low, info, none)'
+    required: false
+    default: 'high'
+  config:
+    description: 'Optional path to a .forticoderc / forticode.config.json file'
+    required: false
+    default: ''
+  sarif-file:
+    description: 'Path where SARIF 2.1.0 output will be written'
+    required: false
+    default: 'forticode.sarif'
+  upload-sarif:
+    description: 'Upload SARIF results to GitHub Code Scanning (requires security-events: write)'
+    required: false
+    default: 'false'
+  allow-dev-localhost:
+    description: 'Allow http://localhost origins in CSP without warning'
+    required: false
+    default: 'false'
+
+outputs:
+  sarif-file:
+    description: 'Path to the generated SARIF 2.1.0 file'
+    value: ${{ inputs.sarif-file }}
+
+runs:
+  using: 'composite'
+  steps:
+    - name: Setup Node.js
+      uses: actions/setup-node@v4
+      with:
+        node-version: '22'
+
+    - name: Build FortiCode
+      shell: bash
+      run: |
+        npm ci --prefix "$GITHUB_ACTION_PATH"
+        npm run build --prefix "$GITHUB_ACTION_PATH"
+
+    - name: Run FortiCode scan
+      id: scan
+      shell: bash
+      env:
+        INPUT_TARGET: ${{ inputs.target }}
+        INPUT_FAIL_ON: ${{ inputs.fail-on }}
+        INPUT_CONFIG: ${{ inputs.config }}
+        INPUT_SARIF_FILE: ${{ inputs.sarif-file }}
+        INPUT_ALLOW_DEV_LOCALHOST: ${{ inputs.allow-dev-localhost }}
+      run: |
+        ARGS=(scan "$INPUT_TARGET" --fail-on "$INPUT_FAIL_ON")
+        if [ -n "$INPUT_CONFIG" ]; then
+          ARGS+=(--config "$INPUT_CONFIG")
+        fi
+        if [ "$INPUT_ALLOW_DEV_LOCALHOST" = "true" ]; then
+          ARGS+=(--allow-dev-localhost)
+        fi
+
+        # Emit SARIF file without failing yet so terminal summary and upload can still run
+        node "$GITHUB_ACTION_PATH/dist/cli/index.js" "${ARGS[@]}" --format sarif --fail-on none --output "$INPUT_SARIF_FILE"
+
+        # Emit readable terminal report and capture actual exit code
+        set +e
+        node "$GITHUB_ACTION_PATH/dist/cli/index.js" "${ARGS[@]}" --format text --no-color
+        EXIT_CODE=$?
+        set -e
+        echo "exit_code=$EXIT_CODE" >> "$GITHUB_OUTPUT"
+
+    - name: Upload SARIF to GitHub Code Scanning
+      if: ${{ inputs.upload-sarif == 'true' }}
+      uses: github/codeql-action/upload-sarif@v3
+      with:
+        sarif_file: ${{ inputs.sarif-file }}
+
+    - name: Enforce FortiCode exit code
+      shell: bash
+      env:
+        SCAN_EXIT_CODE: ${{ steps.scan.outputs.exit_code }}
+      run: exit "$SCAN_EXIT_CODE"
