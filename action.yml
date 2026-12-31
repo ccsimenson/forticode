@@ -1,5 +1,5 @@
 name: 'FortiCode Electron Security Audit'
-description: 'Audit Electron apps for Content Security Policy (CSP), webPreferences, IPC, and Electron Fuses issues with optional SARIF upload.'
+description: 'Audit Electron apps for CSP, webPreferences, IPC, and Electron Fuses issues with optional SARIF upload.'
 branding:
   icon: 'shield'
   color: 'blue'
